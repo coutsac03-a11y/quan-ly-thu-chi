@@ -1,0 +1,581 @@
+// ===================== Data layer =====================
+const STORAGE_KEY = "thuchi.transactions.v1";
+const THEME_KEY = "thuchi.theme";
+
+const CATEGORIES = {
+  income: ["Lương", "Thưởng", "Đầu tư", "Kinh doanh", "Cho vay/Thu nợ", "Khác"],
+  expense: ["Ăn uống", "Di chuyển", "Nhà ở", "Hóa đơn & Tiện ích", "Giải trí", "Mua sắm", "Sức khỏe", "Giáo dục", "Khác"],
+};
+
+const MONTH_NAMES_SHORT = ["T1","T2","T3","T4","T5","T6","T7","T8","T9","T10","T11","T12"];
+
+function loadTransactions() {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    return raw ? JSON.parse(raw) : [];
+  } catch {
+    return [];
+  }
+}
+
+function saveTransactions(list) {
+  localStorage.setItem(STORAGE_KEY, JSON.stringify(list));
+}
+
+let transactions = loadTransactions();
+
+function uid() {
+  return Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+}
+
+// ===================== Utils =====================
+function formatVND(n) {
+  const sign = n < 0 ? "-" : "";
+  return sign + Math.abs(Math.round(n)).toLocaleString("vi-VN") + " ₫";
+}
+
+function todayISO() {
+  const d = new Date();
+  return d.toISOString().slice(0, 10);
+}
+
+function parseAmountInput(str) {
+  const digits = String(str).replace(/[^\d]/g, "");
+  return digits ? parseInt(digits, 10) : 0;
+}
+
+function formatAmountInput(str) {
+  const n = parseAmountInput(str);
+  return n ? n.toLocaleString("vi-VN") : "";
+}
+
+function showToast(msg) {
+  const toast = document.getElementById("toast");
+  toast.textContent = msg;
+  toast.hidden = false;
+  clearTimeout(showToast._t);
+  showToast._t = setTimeout(() => { toast.hidden = true; }, 2200);
+}
+
+// ===================== Theme =====================
+function initTheme() {
+  const saved = localStorage.getItem(THEME_KEY);
+  if (saved) document.documentElement.setAttribute("data-theme", saved);
+  updateThemeIcon();
+  document.getElementById("themeToggle").addEventListener("click", toggleTheme);
+}
+
+function toggleTheme() {
+  const current = document.documentElement.getAttribute("data-theme")
+    || (window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
+  const next = current === "dark" ? "light" : "dark";
+  document.documentElement.setAttribute("data-theme", next);
+  localStorage.setItem(THEME_KEY, next);
+  updateThemeIcon();
+  renderCharts();
+}
+
+function updateThemeIcon() {
+  const current = document.documentElement.getAttribute("data-theme")
+    || (window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
+  document.getElementById("themeToggle").textContent = current === "dark" ? "☀️" : "🌙";
+}
+
+function cssVar(name) {
+  return getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+}
+
+// ===================== Navigation =====================
+function initNav() {
+  document.querySelectorAll(".nav-item").forEach(btn => {
+    btn.addEventListener("click", () => switchView(btn.dataset.view));
+  });
+  document.querySelectorAll("[data-view-link]").forEach(btn => {
+    btn.addEventListener("click", () => switchView(btn.dataset.viewLink));
+  });
+}
+
+function switchView(view) {
+  document.querySelectorAll(".nav-item").forEach(b => b.classList.toggle("active", b.dataset.view === view));
+  document.querySelectorAll(".view").forEach(v => v.classList.toggle("active", v.id === `view-${view}`));
+  if (view === "transactions") renderTransactionsView();
+}
+
+// ===================== Period selectors (dashboard) =====================
+function initPeriodSelectors() {
+  const monthSel = document.getElementById("monthSelect");
+  const yearSel = document.getElementById("yearSelect");
+
+  monthSel.innerHTML = MONTH_NAMES_SHORT.map((m, i) => `<option value="${i}">Tháng ${i + 1}</option>`).join("");
+
+  const now = new Date();
+  const years = new Set([now.getFullYear()]);
+  transactions.forEach(t => years.add(new Date(t.date).getFullYear()));
+  const sortedYears = [...years].sort((a, b) => b - a);
+  yearSel.innerHTML = sortedYears.map(y => `<option value="${y}">Năm ${y}</option>`).join("");
+
+  monthSel.value = now.getMonth();
+  yearSel.value = now.getFullYear();
+
+  monthSel.addEventListener("change", renderDashboard);
+  yearSel.addEventListener("change", renderDashboard);
+}
+
+function getSelectedPeriod() {
+  const month = parseInt(document.getElementById("monthSelect").value, 10);
+  const year = parseInt(document.getElementById("yearSelect").value, 10);
+  return { month, year };
+}
+
+// ===================== Dashboard rendering =====================
+let monthlyChart, categoryChart;
+
+function renderDashboard() {
+  const { month, year } = getSelectedPeriod();
+
+  const inPeriod = transactions.filter(t => {
+    const d = new Date(t.date);
+    return d.getMonth() === month && d.getFullYear() === year;
+  });
+
+  const totalIncome = inPeriod.filter(t => t.type === "income").reduce((s, t) => s + t.amount, 0);
+  const totalExpense = inPeriod.filter(t => t.type === "expense").reduce((s, t) => s + t.amount, 0);
+  const allTimeBalance = transactions.reduce((s, t) => s + (t.type === "income" ? t.amount : -t.amount), 0);
+
+  document.getElementById("totalIncome").textContent = formatVND(totalIncome);
+  document.getElementById("totalExpense").textContent = formatVND(totalExpense);
+  document.getElementById("totalBalance").textContent = formatVND(totalIncome - totalExpense);
+  document.getElementById("allTimeBalance").textContent = formatVND(allTimeBalance);
+
+  renderCharts();
+  renderRecentTable();
+}
+
+function renderCharts() {
+  renderMonthlyChart();
+  renderCategoryChart();
+}
+
+function renderMonthlyChart() {
+  const { year } = getSelectedPeriod();
+  const refDate = new Date(year, getSelectedPeriod().month, 1);
+
+  const labels = [];
+  const incomeData = [];
+  const expenseData = [];
+
+  for (let i = 11; i >= 0; i--) {
+    const d = new Date(refDate.getFullYear(), refDate.getMonth() - i, 1);
+    const m = d.getMonth(), y = d.getFullYear();
+    labels.push(`${MONTH_NAMES_SHORT[m]}/${String(y).slice(2)}`);
+    const inMonth = transactions.filter(t => {
+      const td = new Date(t.date);
+      return td.getMonth() === m && td.getFullYear() === y;
+    });
+    incomeData.push(inMonth.filter(t => t.type === "income").reduce((s, t) => s + t.amount, 0));
+    expenseData.push(inMonth.filter(t => t.type === "expense").reduce((s, t) => s + t.amount, 0));
+  }
+
+  const ctx = document.getElementById("monthlyChart");
+  const textColor = cssVar("--text-dim");
+  const gridColor = cssVar("--border");
+
+  if (monthlyChart) monthlyChart.destroy();
+  monthlyChart = new Chart(ctx, {
+    type: "bar",
+    data: {
+      labels,
+      datasets: [
+        { label: "Thu", data: incomeData, backgroundColor: cssVar("--income"), borderRadius: 4, maxBarThickness: 26 },
+        { label: "Chi", data: expenseData, backgroundColor: cssVar("--expense"), borderRadius: 4, maxBarThickness: 26 },
+      ],
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      interaction: { mode: "index", intersect: false },
+      plugins: {
+        legend: { labels: { color: textColor } },
+        tooltip: {
+          callbacks: {
+            label: (ctx) => `${ctx.dataset.label}: ${formatVND(ctx.parsed.y)}`,
+          },
+        },
+      },
+      scales: {
+        x: { ticks: { color: textColor }, grid: { display: false } },
+        y: {
+          ticks: {
+            color: textColor,
+            callback: (v) => (v >= 1000000 ? (v / 1000000) + "tr" : v.toLocaleString("vi-VN")),
+          },
+          grid: { color: gridColor },
+        },
+      },
+    },
+  });
+}
+
+function renderCategoryChart() {
+  const { month, year } = getSelectedPeriod();
+  const expenses = transactions.filter(t => {
+    const d = new Date(t.date);
+    return t.type === "expense" && d.getMonth() === month && d.getFullYear() === year;
+  });
+
+  const byCategory = {};
+  expenses.forEach(t => { byCategory[t.category] = (byCategory[t.category] || 0) + t.amount; });
+
+  const labels = Object.keys(byCategory);
+  const data = Object.values(byCategory);
+
+  const wrap = document.getElementById("categoryChart").closest(".chart-box").querySelector(".chart-wrap");
+  const emptyHint = document.getElementById("categoryEmpty");
+
+  if (labels.length === 0) {
+    wrap.style.display = "none";
+    emptyHint.hidden = false;
+    if (categoryChart) { categoryChart.destroy(); categoryChart = null; }
+    return;
+  }
+  wrap.style.display = "";
+  emptyHint.hidden = true;
+
+  const palette = ["#4f46e5","#0ea5e9","#f59e0b","#dc2626","#16a34a","#a855f7","#ec4899","#0d9488","#64748b"];
+
+  const ctx = document.getElementById("categoryChart");
+  if (categoryChart) categoryChart.destroy();
+  categoryChart = new Chart(ctx, {
+    type: "doughnut",
+    data: {
+      labels,
+      datasets: [{ data, backgroundColor: labels.map((_, i) => palette[i % palette.length]), borderWidth: 0 }],
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      plugins: {
+        legend: { position: "bottom", labels: { color: cssVar("--text-dim"), boxWidth: 12, padding: 10, font: { size: 11 } } },
+        tooltip: { callbacks: { label: (ctx) => `${ctx.label}: ${formatVND(ctx.parsed)}` } },
+      },
+    },
+  });
+}
+
+function renderRecentTable() {
+  const tbody = document.querySelector("#recentTable tbody");
+  const empty = document.getElementById("recentEmpty");
+  const recent = [...transactions].sort((a, b) => new Date(b.date) - new Date(a.date) || b.createdAt - a.createdAt).slice(0, 6);
+
+  if (recent.length === 0) {
+    tbody.innerHTML = "";
+    empty.hidden = false;
+    return;
+  }
+  empty.hidden = true;
+
+  tbody.innerHTML = recent.map(t => `
+    <tr>
+      <td>${formatDateDisplay(t.date)}</td>
+      <td><span class="tag ${t.type}">${t.type === "income" ? "Thu" : "Chi"}</span></td>
+      <td>${escapeHtml(t.category)}</td>
+      <td>${escapeHtml(t.note || "-")}</td>
+      <td class="num amount ${t.type}">${t.type === "income" ? "+" : "-"}${formatVND(t.amount)}</td>
+    </tr>
+  `).join("");
+}
+
+function formatDateDisplay(iso) {
+  const d = new Date(iso);
+  return d.toLocaleDateString("vi-VN");
+}
+
+function escapeHtml(str) {
+  const div = document.createElement("div");
+  div.textContent = str;
+  return div.innerHTML;
+}
+
+// ===================== Transactions view =====================
+function initTransactionsView() {
+  document.getElementById("addTxBtn").addEventListener("click", () => openTxModal());
+
+  document.getElementById("searchInput").addEventListener("input", renderTransactionsView);
+  document.getElementById("filterType").addEventListener("change", () => {
+    populateFilterCategories();
+    renderTransactionsView();
+  });
+  document.getElementById("filterCategory").addEventListener("change", renderTransactionsView);
+  document.getElementById("filterMonth").addEventListener("change", renderTransactionsView);
+  document.getElementById("clearFilters").addEventListener("click", () => {
+    document.getElementById("searchInput").value = "";
+    document.getElementById("filterType").value = "all";
+    document.getElementById("filterMonth").value = "";
+    populateFilterCategories();
+    renderTransactionsView();
+  });
+
+  populateFilterCategories();
+}
+
+function populateFilterCategories() {
+  const type = document.getElementById("filterType").value;
+  const sel = document.getElementById("filterCategory");
+  const cats = type === "income" ? getKnownCategories("income")
+    : type === "expense" ? getKnownCategories("expense")
+    : [...getKnownCategories("income"), ...getKnownCategories("expense")];
+  const uniqueCats = [...new Set(cats)];
+  const current = sel.value;
+  sel.innerHTML = `<option value="all">Tất cả danh mục</option>` + uniqueCats.map(c => `<option value="${c}">${c}</option>`).join("");
+  if (uniqueCats.includes(current)) sel.value = current;
+}
+
+function renderTransactionsView() {
+  const search = document.getElementById("searchInput").value.trim().toLowerCase();
+  const type = document.getElementById("filterType").value;
+  const category = document.getElementById("filterCategory").value;
+  const monthFilter = document.getElementById("filterMonth").value; // "YYYY-MM"
+
+  let filtered = [...transactions];
+
+  if (type !== "all") filtered = filtered.filter(t => t.type === type);
+  if (category !== "all") filtered = filtered.filter(t => t.category === category);
+  if (monthFilter) filtered = filtered.filter(t => t.date.slice(0, 7) === monthFilter);
+  if (search) {
+    filtered = filtered.filter(t =>
+      (t.note || "").toLowerCase().includes(search) || t.category.toLowerCase().includes(search)
+    );
+  }
+
+  filtered.sort((a, b) => new Date(b.date) - new Date(a.date) || b.createdAt - a.createdAt);
+
+  const tbody = document.getElementById("txTableBody");
+  const empty = document.getElementById("txEmpty");
+
+  if (filtered.length === 0) {
+    tbody.innerHTML = "";
+    empty.hidden = false;
+    return;
+  }
+  empty.hidden = true;
+
+  tbody.innerHTML = filtered.map(t => `
+    <tr>
+      <td>${formatDateDisplay(t.date)}</td>
+      <td><span class="tag ${t.type}">${t.type === "income" ? "Thu" : "Chi"}</span></td>
+      <td>${escapeHtml(t.category)}</td>
+      <td>${escapeHtml(t.note || "-")}</td>
+      <td class="num amount ${t.type}">${t.type === "income" ? "+" : "-"}${formatVND(t.amount)}</td>
+      <td class="actions">
+        <button class="row-btn" data-edit="${t.id}" title="Sửa">✏️</button>
+        <button class="row-btn" data-delete="${t.id}" title="Xóa">🗑️</button>
+      </td>
+    </tr>
+  `).join("");
+
+  tbody.querySelectorAll("[data-edit]").forEach(btn => {
+    btn.addEventListener("click", () => openTxModal(btn.dataset.edit));
+  });
+  tbody.querySelectorAll("[data-delete]").forEach(btn => {
+    btn.addEventListener("click", () => deleteTx(btn.dataset.delete));
+  });
+}
+
+function deleteTx(id) {
+  if (!confirm("Xóa giao dịch này?")) return;
+  transactions = transactions.filter(t => t.id !== id);
+  saveTransactions(transactions);
+  renderTransactionsView();
+  renderDashboard();
+  initPeriodSelectors();
+  showToast("Đã xóa giao dịch");
+}
+
+// ===================== Modal =====================
+let currentModalType = "expense";
+
+function initModal() {
+  document.getElementById("closeModal").addEventListener("click", closeTxModal);
+  document.getElementById("cancelModal").addEventListener("click", closeTxModal);
+  document.getElementById("txModal").addEventListener("click", (e) => {
+    if (e.target.id === "txModal") closeTxModal();
+  });
+
+  document.querySelectorAll(".type-btn").forEach(btn => {
+    btn.addEventListener("click", () => {
+      currentModalType = btn.dataset.type;
+      document.querySelectorAll(".type-btn").forEach(b => b.classList.toggle("active", b.dataset.type === currentModalType));
+      populateCategorySelect();
+    });
+  });
+
+  document.getElementById("txAmount").addEventListener("input", (e) => {
+    const caret = e.target.selectionStart;
+    const before = e.target.value.length;
+    e.target.value = formatAmountInput(e.target.value);
+    const after = e.target.value.length;
+    e.target.selectionStart = e.target.selectionEnd = caret + (after - before);
+  });
+
+  document.getElementById("txForm").addEventListener("submit", handleTxSubmit);
+}
+
+function getKnownCategories(type) {
+  const used = transactions.filter(t => t.type === type).map(t => t.category);
+  return [...new Set([...CATEGORIES[type], ...used])];
+}
+
+function populateCategorySelect(selectedCategory) {
+  const sel = document.getElementById("txCategorySelect");
+  const input = document.getElementById("txCategoryInput");
+  const datalist = document.getElementById("incomeCategoryList");
+
+  if (currentModalType === "income") {
+    sel.hidden = true;
+    sel.required = false;
+    input.hidden = false;
+    input.required = true;
+    datalist.innerHTML = getKnownCategories("income").map(c => `<option value="${c}">`).join("");
+    input.value = selectedCategory || "";
+  } else {
+    input.hidden = true;
+    input.required = false;
+    sel.hidden = false;
+    sel.required = true;
+    const cats = CATEGORIES.expense;
+    sel.innerHTML = cats.map(c => `<option value="${c}">${c}</option>`).join("");
+    if (selectedCategory && cats.includes(selectedCategory)) sel.value = selectedCategory;
+  }
+}
+
+function getCategoryFieldValue() {
+  return currentModalType === "income"
+    ? document.getElementById("txCategoryInput").value.trim()
+    : document.getElementById("txCategorySelect").value;
+}
+
+function openTxModal(id) {
+  const form = document.getElementById("txForm");
+  form.reset();
+
+  if (id) {
+    const t = transactions.find(x => x.id === id);
+    if (!t) return;
+    document.getElementById("modalTitle").textContent = "Sửa giao dịch";
+    document.getElementById("txId").value = t.id;
+    currentModalType = t.type;
+    document.querySelectorAll(".type-btn").forEach(b => b.classList.toggle("active", b.dataset.type === t.type));
+    populateCategorySelect(t.category);
+    document.getElementById("txAmount").value = t.amount.toLocaleString("vi-VN");
+    document.getElementById("txDate").value = t.date;
+    document.getElementById("txNote").value = t.note || "";
+  } else {
+    document.getElementById("modalTitle").textContent = "Thêm giao dịch";
+    document.getElementById("txId").value = "";
+    currentModalType = "expense";
+    document.querySelectorAll(".type-btn").forEach(b => b.classList.toggle("active", b.dataset.type === "expense"));
+    populateCategorySelect();
+    document.getElementById("txDate").value = todayISO();
+  }
+
+  document.getElementById("txModal").hidden = false;
+  document.getElementById("txAmount").focus();
+}
+
+function closeTxModal() {
+  document.getElementById("txModal").hidden = true;
+}
+
+function handleTxSubmit(e) {
+  e.preventDefault();
+  const id = document.getElementById("txId").value;
+  const amount = parseAmountInput(document.getElementById("txAmount").value);
+  const category = getCategoryFieldValue();
+  const date = document.getElementById("txDate").value;
+  const note = document.getElementById("txNote").value.trim();
+
+  if (amount <= 0) {
+    showToast("Số tiền phải lớn hơn 0");
+    return;
+  }
+
+  if (!category) {
+    showToast("Vui lòng nhập danh mục");
+    return;
+  }
+
+  if (id) {
+    const t = transactions.find(x => x.id === id);
+    Object.assign(t, { type: currentModalType, amount, category, date, note });
+    showToast("Đã cập nhật giao dịch");
+  } else {
+    transactions.push({ id: uid(), type: currentModalType, amount, category, date, note, createdAt: Date.now() });
+    showToast("Đã thêm giao dịch");
+  }
+
+  saveTransactions(transactions);
+  closeTxModal();
+  initPeriodSelectors();
+  renderDashboard();
+  if (document.getElementById("view-transactions").classList.contains("active")) {
+    populateFilterCategories();
+    renderTransactionsView();
+  }
+}
+
+// ===================== Import / Export =====================
+function initImportExport() {
+  document.getElementById("exportBtn").addEventListener("click", () => {
+    const blob = new Blob([JSON.stringify(transactions, null, 2)], { type: "application/json" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `thuchi-backup-${todayISO()}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+    showToast("Đã xuất file sao lưu");
+  });
+
+  document.getElementById("importBtn").addEventListener("click", () => {
+    document.getElementById("importFile").click();
+  });
+
+  document.getElementById("importFile").addEventListener("change", (e) => {
+    const file = e.target.files[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      try {
+        const data = JSON.parse(reader.result);
+        if (!Array.isArray(data)) throw new Error("invalid");
+        const valid = data.every(t => t.id && t.type && typeof t.amount === "number" && t.date && t.category);
+        if (!valid) throw new Error("invalid");
+        if (!confirm(`Nhập ${data.length} giao dịch? Dữ liệu hiện tại sẽ được thay thế.`)) return;
+        transactions = data;
+        saveTransactions(transactions);
+        initPeriodSelectors();
+        renderDashboard();
+        populateFilterCategories();
+        renderTransactionsView();
+        showToast("Đã nhập dữ liệu thành công");
+      } catch {
+        showToast("File không hợp lệ");
+      }
+      e.target.value = "";
+    };
+    reader.readAsText(file);
+  });
+}
+
+// ===================== Init =====================
+function init() {
+  initTheme();
+  initNav();
+  initPeriodSelectors();
+  initTransactionsView();
+  initModal();
+  initImportExport();
+  renderDashboard();
+}
+
+document.addEventListener("DOMContentLoaded", init);

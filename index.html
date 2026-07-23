@@ -1,0 +1,173 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Quản lý Thu Chi</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="app">
+
+  <aside class="sidebar">
+    <div class="brand">
+      <span class="brand-icon">💰</span>
+      <span class="brand-name">Thu Chi</span>
+    </div>
+    <nav class="nav">
+      <button class="nav-item active" data-view="dashboard">
+        <span class="nav-icon">📊</span> Tổng quan
+      </button>
+      <button class="nav-item" data-view="transactions">
+        <span class="nav-icon">📋</span> Giao dịch
+      </button>
+    </nav>
+    <div class="sidebar-footer">
+      <button id="themeToggle" class="icon-btn" title="Đổi giao diện sáng/tối">🌙</button>
+      <button id="exportBtn" class="icon-btn" title="Xuất dữ liệu (JSON)">⬇️</button>
+      <button id="importBtn" class="icon-btn" title="Nhập dữ liệu (JSON)">⬆️</button>
+      <input type="file" id="importFile" accept="application/json" hidden>
+    </div>
+  </aside>
+
+  <main class="content">
+
+    <!-- ===================== DASHBOARD ===================== -->
+    <section id="view-dashboard" class="view active">
+      <header class="view-header">
+        <h1>Tổng quan thu chi</h1>
+        <div class="period-control">
+          <select id="monthSelect"></select>
+          <select id="yearSelect"></select>
+        </div>
+      </header>
+
+      <div class="cards">
+        <div class="card income">
+          <div class="card-label">Tổng thu (tháng)</div>
+          <div class="card-value" id="totalIncome">0 ₫</div>
+        </div>
+        <div class="card expense">
+          <div class="card-label">Tổng chi (tháng)</div>
+          <div class="card-value" id="totalExpense">0 ₫</div>
+        </div>
+        <div class="card balance">
+          <div class="card-label">Số dư (tháng)</div>
+          <div class="card-value" id="totalBalance">0 ₫</div>
+        </div>
+        <div class="card all-time">
+          <div class="card-label">Số dư tổng</div>
+          <div class="card-value" id="allTimeBalance">0 ₫</div>
+        </div>
+      </div>
+
+      <div class="charts-grid">
+        <div class="chart-box wide">
+          <h3>Thu chi theo tháng (12 tháng gần nhất)</h3>
+          <div class="chart-wrap"><canvas id="monthlyChart"></canvas></div>
+        </div>
+        <div class="chart-box">
+          <h3>Chi tiêu theo danh mục (tháng)</h3>
+          <div class="chart-wrap"><canvas id="categoryChart"></canvas></div>
+          <div id="categoryEmpty" class="empty-hint" hidden>Chưa có khoản chi nào trong tháng này</div>
+        </div>
+      </div>
+
+      <div class="recent-box">
+        <div class="recent-header">
+          <h3>Giao dịch gần đây</h3>
+          <button class="link-btn" data-view-link="transactions">Xem tất cả →</button>
+        </div>
+        <table class="tx-table" id="recentTable">
+          <tbody></tbody>
+        </table>
+        <div id="recentEmpty" class="empty-hint" hidden>Chưa có giao dịch nào. Nhấn "+ Thêm giao dịch" để bắt đầu.</div>
+      </div>
+    </section>
+
+    <!-- ===================== TRANSACTIONS ===================== -->
+    <section id="view-transactions" class="view">
+      <header class="view-header">
+        <h1>Giao dịch</h1>
+        <button id="addTxBtn" class="primary-btn">+ Thêm giao dịch</button>
+      </header>
+
+      <div class="filters">
+        <input type="text" id="searchInput" placeholder="Tìm theo ghi chú, danh mục...">
+        <select id="filterType">
+          <option value="all">Tất cả loại</option>
+          <option value="income">Thu</option>
+          <option value="expense">Chi</option>
+        </select>
+        <select id="filterCategory">
+          <option value="all">Tất cả danh mục</option>
+        </select>
+        <input type="month" id="filterMonth">
+        <button id="clearFilters" class="ghost-btn">Xóa lọc</button>
+      </div>
+
+      <table class="tx-table full">
+        <thead>
+          <tr>
+            <th>Ngày</th>
+            <th>Loại</th>
+            <th>Danh mục</th>
+            <th>Ghi chú</th>
+            <th class="num">Số tiền</th>
+            <th class="actions">Thao tác</th>
+          </tr>
+        </thead>
+        <tbody id="txTableBody"></tbody>
+      </table>
+      <div id="txEmpty" class="empty-hint" hidden>Không tìm thấy giao dịch nào.</div>
+    </section>
+
+  </main>
+</div>
+
+<!-- ===================== MODAL: ADD/EDIT TRANSACTION ===================== -->
+<div id="txModal" class="modal-overlay" hidden>
+  <div class="modal">
+    <div class="modal-header">
+      <h2 id="modalTitle">Thêm giao dịch</h2>
+      <button class="icon-btn" id="closeModal">✕</button>
+    </div>
+    <form id="txForm">
+      <input type="hidden" id="txId">
+      <div class="type-toggle">
+        <button type="button" class="type-btn expense active" data-type="expense">Chi tiêu</button>
+        <button type="button" class="type-btn income" data-type="income">Thu nhập</button>
+      </div>
+
+      <label>Số tiền
+        <input type="text" inputmode="numeric" id="txAmount" placeholder="0" required>
+      </label>
+
+      <label>Danh mục
+        <select id="txCategorySelect" required></select>
+        <input type="text" id="txCategoryInput" list="incomeCategoryList" placeholder="Chọn hoặc tự nhập danh mục mới..." hidden>
+        <datalist id="incomeCategoryList"></datalist>
+      </label>
+
+      <label>Ngày
+        <input type="date" id="txDate" required>
+      </label>
+
+      <label>Ghi chú
+        <input type="text" id="txNote" placeholder="Ví dụ: Ăn trưa với bạn...">
+      </label>
+
+      <div class="modal-actions">
+        <button type="button" class="ghost-btn" id="cancelModal">Hủy</button>
+        <button type="submit" class="primary-btn">Lưu giao dịch</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<div id="toast" class="toast" hidden></div>
+
+<script src="lib/chart.umd.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
