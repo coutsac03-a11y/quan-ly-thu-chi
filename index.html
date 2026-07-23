@@ -184,24 +184,35 @@
     </div>
 
     <div class="ai-body">
-      <label>Mô tả giao dịch (gõ hoặc nói)
-        <textarea id="aiInput" rows="3" placeholder="Ví dụ: ăn trưa 45k hôm nay&#10;hoặc: lương tháng 7 15 triệu"></textarea>
-      </label>
+      <div id="aiInputSection">
+        <label>Mô tả giao dịch (gõ hoặc nói) — có thể nhiều giao dịch cùng lúc
+          <textarea id="aiInput" rows="3" placeholder="Ví dụ: sáng ăn phở 30k, trưa ăn cơm 45k&#10;hoặc: lương tháng 7 15 triệu"></textarea>
+        </label>
 
-      <div class="ai-actions-row">
-        <button type="button" class="ghost-btn" id="aiMicBtn">🎤 Nói</button>
-        <button type="button" class="ghost-btn" id="aiScanBtn">📷 Quét hóa đơn</button>
-        <input type="file" id="aiImageInput" accept="image/*" capture="environment" hidden>
+        <div class="ai-actions-row">
+          <button type="button" class="ghost-btn" id="aiMicBtn">🎤 Nói</button>
+          <button type="button" class="ghost-btn" id="aiScanBtn">📷 Quét hóa đơn</button>
+          <input type="file" id="aiImageInput" accept="image/*" capture="environment" hidden>
+        </div>
+
+        <div id="aiImagePreviewWrap" class="ai-image-preview" hidden>
+          <img id="aiImagePreview" alt="Ảnh hóa đơn">
+          <button type="button" class="row-btn ai-remove-image" id="aiRemoveImage" title="Xóa ảnh">✕</button>
+        </div>
+
+        <div id="aiStatus" class="ai-status" hidden></div>
+
+        <button type="button" class="primary-btn ai-submit" id="aiSubmitBtn">Phân tích bằng AI ✨</button>
       </div>
 
-      <div id="aiImagePreviewWrap" class="ai-image-preview" hidden>
-        <img id="aiImagePreview" alt="Ảnh hóa đơn">
-        <button type="button" class="row-btn ai-remove-image" id="aiRemoveImage" title="Xóa ảnh">✕</button>
+      <div id="aiReviewSection" hidden>
+        <p class="ai-settings-hint">AI phát hiện nhiều giao dịch — kiểm tra lại từng giao dịch trước khi lưu:</p>
+        <div id="aiReviewList" class="ai-review-list"></div>
+        <div class="modal-actions">
+          <button type="button" class="ghost-btn" id="aiReviewBackBtn">Nhập lại</button>
+          <button type="button" class="primary-btn" id="aiSaveAllBtn">Lưu tất cả</button>
+        </div>
       </div>
-
-      <div id="aiStatus" class="ai-status" hidden></div>
-
-      <button type="button" class="primary-btn ai-submit" id="aiSubmitBtn">Phân tích bằng AI ✨</button>
     </div>
   </div>
 </div>

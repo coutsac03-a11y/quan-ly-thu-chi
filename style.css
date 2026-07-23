@@ -528,6 +528,53 @@ select:focus, input:focus { outline: 2px solid var(--primary); outline-offset: 1
 }
 .ai-status.error { background: var(--expense-bg); color: var(--expense); }
 
+.ai-review-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  max-height: 320px;
+  overflow-y: auto;
+  margin-bottom: 14px;
+}
+
+.ai-review-item {
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 10px 12px;
+  background: var(--surface-2);
+  position: relative;
+}
+
+.ai-review-main {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 4px;
+}
+
+.ai-review-amount { font-size: 0.95rem; }
+
+.ai-review-meta {
+  display: flex;
+  gap: 10px;
+  font-size: 0.82rem;
+  color: var(--text-dim);
+}
+
+.ai-review-note {
+  font-size: 0.8rem;
+  color: var(--text-dim);
+  margin-top: 4px;
+}
+
+.ai-review-actions {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  display: flex;
+  gap: 2px;
+}
+
 .ai-settings-body {
   display: flex;
   flex-direction: column;

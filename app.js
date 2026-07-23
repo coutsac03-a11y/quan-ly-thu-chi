@@ -505,6 +505,11 @@ function openTxModalPrefill(data) {
 
 function closeTxModal() {
   document.getElementById("txModal").hidden = true;
+  if (editingAiReviewIndex !== null) {
+    editingAiReviewIndex = null;
+    document.getElementById("aiModal").hidden = false;
+    renderAiReviewList();
+  }
 }
 
 function handleTxSubmit(e) {
@@ -522,6 +527,12 @@ function handleTxSubmit(e) {
 
   if (!category) {
     showToast("Vui lòng nhập danh mục");
+    return;
+  }
+
+  if (editingAiReviewIndex !== null) {
+    aiPendingTransactions[editingAiReviewIndex] = { type: currentModalType, amount, category, date, note };
+    closeTxModal();
     return;
   }
 
@@ -621,7 +632,7 @@ function buildGeminiSystemPrompt() {
   const allCats = [...new Set([...CATEGORIES.income, ...CATEGORIES.expense])];
   return `Bạn là trợ lý phân tích giao dịch thu chi cá nhân bằng tiếng Việt.
 Hôm nay là ngày ${todayISO()} (định dạng YYYY-MM-DD).
-Từ nội dung người dùng cung cấp (văn bản mô tả, hoặc ảnh hóa đơn/biên lai), hãy trích xuất MỘT giao dịch và trả về DUY NHẤT một JSON object theo đúng schema sau, không thêm giải thích hay markdown:
+Từ nội dung người dùng cung cấp (văn bản mô tả, hoặc ảnh hóa đơn/biên lai), hãy trích xuất TẤT CẢ các giao dịch riêng biệt được đề cập và trả về DUY NHẤT một JSON ARRAY, không thêm giải thích hay markdown. Mỗi phần tử trong mảng theo đúng schema sau:
 {
   "type": "income" hoặc "expense",
   "amount": số tiền VND (số nguyên, không ký hiệu, không dấu phẩy/chấm),
@@ -629,8 +640,11 @@ Từ nội dung người dùng cung cấp (văn bản mô tả, hoặc ảnh hó
   "date": ngày giao dịch dạng YYYY-MM-DD (suy luận từ các từ như "hôm nay", "hôm qua", "ngày mai"; nếu không rõ thì dùng ngày hôm nay),
   "note": ghi chú ngắn mô tả giao dịch
 }
-Nếu nội dung là ảnh hóa đơn/biên lai, lấy tổng số tiền thanh toán cuối cùng và coi loại giao dịch là "expense".
-Nếu không thể xác định được số tiền, đặt amount = 0.`;
+Quy tắc tách giao dịch:
+- Nếu người dùng mô tả nhiều khoản thu/chi khác nhau trong cùng một lượt nhập (ví dụ: "sáng ăn phở 30k, trưa ăn cơm 45k, tối đổ xăng 50k" hoặc "hôm nay nhận lương 15 triệu và được thưởng 2 triệu"), hãy TÁCH thành nhiều phần tử riêng trong mảng, mỗi giao dịch một phần tử — không gộp chung.
+- Nếu nội dung là ảnh MỘT hóa đơn/biên lai mua sắm, coi đó là MỘT giao dịch duy nhất (lấy tổng tiền thanh toán cuối cùng), type = "expense".
+- Nếu chỉ phát hiện một giao dịch, vẫn trả về mảng chỉ có đúng 1 phần tử.
+- Nếu không thể xác định được số tiền của một giao dịch, đặt amount = 0 cho giao dịch đó.`;
 }
 
 async function callGemini({ text, image }) {
@@ -706,10 +720,16 @@ function setAiStatus(msg, isError) {
   el.classList.toggle("error", !!isError);
 }
 
+let aiPendingTransactions = [];
+let editingAiReviewIndex = null;
+
 function resetAiModal() {
   document.getElementById("aiInput").value = "";
   setAiStatus("");
   removeAiImage();
+  aiPendingTransactions = [];
+  document.getElementById("aiReviewSection").hidden = true;
+  document.getElementById("aiInputSection").hidden = false;
 }
 
 function openAiModal() {
@@ -834,15 +854,119 @@ async function handleAiSubmit() {
 
   try {
     const parsed = await callGemini({ text: text || undefined, image: aiSelectedImage || undefined });
-    closeAiModal();
-    openTxModalPrefill(parsed);
-    showToast("AI đã điền sẵn thông tin, kiểm tra và lưu lại nhé");
+    const list = (Array.isArray(parsed) ? parsed : [parsed]).filter(x => x && typeof x === "object");
+
+    if (list.length === 0) {
+      setAiStatus("AI không nhận diện được giao dịch nào. Thử mô tả rõ hơn.", true);
+      return;
+    }
+
+    if (list.length === 1) {
+      closeAiModal();
+      openTxModalPrefill(list[0]);
+      showToast("AI đã điền sẵn thông tin, kiểm tra và lưu lại nhé");
+    } else {
+      aiPendingTransactions = list;
+      showAiReviewList();
+    }
   } catch (err) {
     setAiStatus(err.message || "Có lỗi xảy ra, thử lại.", true);
     if (err.code === "NO_KEY") openAiSettingsModal();
   } finally {
     btn.disabled = false;
   }
+}
+
+function showAiReviewList() {
+  document.getElementById("aiInputSection").hidden = true;
+  document.getElementById("aiReviewSection").hidden = false;
+  renderAiReviewList();
+}
+
+function renderAiReviewList() {
+  const list = document.getElementById("aiReviewList");
+  const saveBtn = document.getElementById("aiSaveAllBtn");
+
+  if (aiPendingTransactions.length === 0) {
+    list.innerHTML = '<div class="empty-hint">Không còn giao dịch nào để lưu.</div>';
+    saveBtn.hidden = true;
+    return;
+  }
+
+  saveBtn.hidden = false;
+  saveBtn.textContent = `Lưu tất cả (${aiPendingTransactions.length})`;
+
+  list.innerHTML = aiPendingTransactions.map((item, i) => {
+    const type = item.type === "income" ? "income" : "expense";
+    const amount = Math.max(0, Math.round(Number(item.amount) || 0));
+    const date = /^\d{4}-\d{2}-\d{2}$/.test(item.date || "") ? item.date : todayISO();
+    return `
+      <div class="ai-review-item">
+        <div class="ai-review-main">
+          <span class="tag ${type}">${type === "income" ? "Thu" : "Chi"}</span>
+          <span class="ai-review-amount amount ${type}">${type === "income" ? "+" : "-"}${formatVND(amount)}</span>
+        </div>
+        <div class="ai-review-meta">
+          <span>${escapeHtml(item.category || "")}</span>
+          <span>${formatDateDisplay(date)}</span>
+        </div>
+        ${item.note ? `<div class="ai-review-note">${escapeHtml(item.note)}</div>` : ""}
+        <div class="ai-review-actions">
+          <button type="button" class="row-btn" data-edit-review="${i}" title="Sửa">✏️</button>
+          <button type="button" class="row-btn" data-remove-review="${i}" title="Xóa">🗑️</button>
+        </div>
+      </div>
+    `;
+  }).join("");
+
+  list.querySelectorAll("[data-edit-review]").forEach(btn => {
+    btn.addEventListener("click", () => editAiReviewItem(Number(btn.dataset.editReview)));
+  });
+  list.querySelectorAll("[data-remove-review]").forEach(btn => {
+    btn.addEventListener("click", () => {
+      aiPendingTransactions.splice(Number(btn.dataset.removeReview), 1);
+      renderAiReviewList();
+    });
+  });
+}
+
+function editAiReviewItem(index) {
+  editingAiReviewIndex = index;
+  document.getElementById("aiModal").hidden = true;
+  openTxModalPrefill(aiPendingTransactions[index]);
+  document.getElementById("modalTitle").textContent = "Sửa giao dịch (AI)";
+}
+
+function saveAllAiTransactions() {
+  if (aiPendingTransactions.length === 0) return;
+
+  let count = 0;
+  aiPendingTransactions.forEach(item => {
+    const amount = Math.max(0, Math.round(Number(item.amount) || 0));
+    const category = (item.category || "").trim();
+    if (amount <= 0 || !category) return;
+    transactions.push({
+      id: uid(),
+      type: item.type === "income" ? "income" : "expense",
+      amount,
+      category,
+      date: /^\d{4}-\d{2}-\d{2}$/.test(item.date || "") ? item.date : todayISO(),
+      note: item.note || "",
+      createdAt: Date.now(),
+    });
+    count++;
+  });
+
+  saveTransactions(transactions);
+  closeAiModal();
+  initPeriodSelectors();
+  renderDashboard();
+  if (document.getElementById("view-transactions").classList.contains("active")) {
+    populateFilterCategories();
+    renderTransactionsView();
+  }
+  showToast(count > 0 ? `Đã thêm ${count} giao dịch` : "Không có giao dịch hợp lệ để lưu");
+  aiPendingTransactions = [];
 }
 
 function openAiSettingsModal() {
@@ -880,6 +1004,13 @@ function initAI() {
     }
   });
   document.getElementById("aiRemoveImage").addEventListener("click", removeAiImage);
+
+  document.getElementById("aiSaveAllBtn").addEventListener("click", saveAllAiTransactions);
+  document.getElementById("aiReviewBackBtn").addEventListener("click", () => {
+    aiPendingTransactions = [];
+    document.getElementById("aiReviewSection").hidden = true;
+    document.getElementById("aiInputSection").hidden = false;
+  });
 
   document.getElementById("aiSettingsBtn").addEventListener("click", openAiSettingsModal);
   document.getElementById("closeAiSettings").addEventListener("click", closeAiSettingsModal);
