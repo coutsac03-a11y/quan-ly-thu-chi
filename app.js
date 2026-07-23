@@ -590,7 +590,8 @@ function initImportExport() {
 
 // ===================== AI quick add (Gemini) =====================
 const GEMINI_KEY_STORAGE = "thuchi.geminiApiKey";
-const GEMINI_MODEL = "gemini-2.0-flash";
+const GEMINI_MODEL_STORAGE = "thuchi.geminiModel";
+const DEFAULT_GEMINI_MODEL = "gemini-2.5-flash";
 
 let aiSelectedImage = null; // { base64, mimeType }
 let speechRecognizer = null;
@@ -606,6 +607,14 @@ function setGeminiKey(key) {
 
 function clearGeminiKeyStorage() {
   localStorage.removeItem(GEMINI_KEY_STORAGE);
+}
+
+function getGeminiModel() {
+  return localStorage.getItem(GEMINI_MODEL_STORAGE) || DEFAULT_GEMINI_MODEL;
+}
+
+function setGeminiModel(model) {
+  localStorage.setItem(GEMINI_MODEL_STORAGE, model);
 }
 
 function buildGeminiSystemPrompt() {
@@ -636,7 +645,8 @@ async function callGemini({ text, image }) {
   if (text) parts.push({ text });
   if (image) parts.push({ inline_data: { mime_type: image.mimeType, data: image.base64 } });
 
-  const url = `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent?key=${encodeURIComponent(apiKey)}`;
+  const model = getGeminiModel();
+  const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`;
 
   let res;
   try {
@@ -658,9 +668,15 @@ async function callGemini({ text, image }) {
   if (!res.ok) {
     let detail = "";
     try { detail = (await res.json()).error?.message || ""; } catch {}
-    const err = new Error(res.status === 400 && /API key/i.test(detail)
-      ? "API key không hợp lệ."
-      : `Gemini trả lỗi (${res.status}). ${detail}`.trim());
+    let message;
+    if (res.status === 400 && /API key/i.test(detail)) {
+      message = "API key không hợp lệ.";
+    } else if (res.status === 429) {
+      message = `Model "${model}" đang hết hạn ngạch miễn phí (429). Bấm ⚙️ và thử đổi sang model khác.`;
+    } else {
+      message = `Gemini trả lỗi (${res.status}). ${detail}`.trim();
+    }
+    const err = new Error(message);
     err.code = "API_ERROR";
     throw err;
   }
@@ -831,6 +847,7 @@ async function handleAiSubmit() {
 
 function openAiSettingsModal() {
   document.getElementById("geminiKeyInput").value = getGeminiKey();
+  document.getElementById("geminiModelInput").value = getGeminiModel();
   document.getElementById("aiSettingsModal").hidden = false;
 }
 
@@ -876,8 +893,9 @@ function initAI() {
       return;
     }
     setGeminiKey(key);
+    setGeminiModel(document.getElementById("geminiModelInput").value);
     closeAiSettingsModal();
-    showToast("Đã lưu API key");
+    showToast("Đã lưu cài đặt AI");
   });
   document.getElementById("clearGeminiKey").addEventListener("click", () => {
     clearGeminiKeyStorage();
