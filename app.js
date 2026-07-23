@@ -442,9 +442,10 @@ function populateCategorySelect(selectedCategory) {
     input.required = false;
     sel.hidden = false;
     sel.required = true;
-    const cats = CATEGORIES.expense;
+    const cats = getKnownCategories("expense");
+    if (selectedCategory && !cats.includes(selectedCategory)) cats.push(selectedCategory);
     sel.innerHTML = cats.map(c => `<option value="${c}">${c}</option>`).join("");
-    if (selectedCategory && cats.includes(selectedCategory)) sel.value = selectedCategory;
+    if (selectedCategory) sel.value = selectedCategory;
   }
 }
 
@@ -480,6 +481,26 @@ function openTxModal(id) {
 
   document.getElementById("txModal").hidden = false;
   document.getElementById("txAmount").focus();
+}
+
+function openTxModalPrefill(data) {
+  const form = document.getElementById("txForm");
+  form.reset();
+
+  document.getElementById("modalTitle").textContent = "Xác nhận giao dịch (AI)";
+  document.getElementById("txId").value = "";
+  currentModalType = data.type === "income" ? "income" : "expense";
+  document.querySelectorAll(".type-btn").forEach(b => b.classList.toggle("active", b.dataset.type === currentModalType));
+  populateCategorySelect(data.category || undefined);
+
+  const amount = Math.max(0, Math.round(Number(data.amount) || 0));
+  document.getElementById("txAmount").value = amount ? amount.toLocaleString("vi-VN") : "";
+
+  const date = /^\d{4}-\d{2}-\d{2}$/.test(data.date || "") ? data.date : todayISO();
+  document.getElementById("txDate").value = date;
+  document.getElementById("txNote").value = data.note || "";
+
+  document.getElementById("txModal").hidden = false;
 }
 
 function closeTxModal() {
@@ -567,6 +588,306 @@ function initImportExport() {
   });
 }
 
+// ===================== AI quick add (Gemini) =====================
+const GEMINI_KEY_STORAGE = "thuchi.geminiApiKey";
+const GEMINI_MODEL = "gemini-2.0-flash";
+
+let aiSelectedImage = null; // { base64, mimeType }
+let speechRecognizer = null;
+let isListening = false;
+
+function getGeminiKey() {
+  return localStorage.getItem(GEMINI_KEY_STORAGE) || "";
+}
+
+function setGeminiKey(key) {
+  localStorage.setItem(GEMINI_KEY_STORAGE, key);
+}
+
+function clearGeminiKeyStorage() {
+  localStorage.removeItem(GEMINI_KEY_STORAGE);
+}
+
+function buildGeminiSystemPrompt() {
+  const allCats = [...new Set([...CATEGORIES.income, ...CATEGORIES.expense])];
+  return `Bạn là trợ lý phân tích giao dịch thu chi cá nhân bằng tiếng Việt.
+Hôm nay là ngày ${todayISO()} (định dạng YYYY-MM-DD).
+Từ nội dung người dùng cung cấp (văn bản mô tả, hoặc ảnh hóa đơn/biên lai), hãy trích xuất MỘT giao dịch và trả về DUY NHẤT một JSON object theo đúng schema sau, không thêm giải thích hay markdown:
+{
+  "type": "income" hoặc "expense",
+  "amount": số tiền VND (số nguyên, không ký hiệu, không dấu phẩy/chấm),
+  "category": tên danh mục ngắn gọn tiếng Việt (ưu tiên chọn lại một trong các danh mục sau nếu phù hợp: ${allCats.join(", ")}; nếu không có danh mục nào phù hợp thì tự đặt tên danh mục mới ngắn gọn),
+  "date": ngày giao dịch dạng YYYY-MM-DD (suy luận từ các từ như "hôm nay", "hôm qua", "ngày mai"; nếu không rõ thì dùng ngày hôm nay),
+  "note": ghi chú ngắn mô tả giao dịch
+}
+Nếu nội dung là ảnh hóa đơn/biên lai, lấy tổng số tiền thanh toán cuối cùng và coi loại giao dịch là "expense".
+Nếu không thể xác định được số tiền, đặt amount = 0.`;
+}
+
+async function callGemini({ text, image }) {
+  const apiKey = getGeminiKey();
+  if (!apiKey) {
+    const err = new Error("Chưa có API key");
+    err.code = "NO_KEY";
+    throw err;
+  }
+
+  const parts = [];
+  if (text) parts.push({ text });
+  if (image) parts.push({ inline_data: { mime_type: image.mimeType, data: image.base64 } });
+
+  const url = `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent?key=${encodeURIComponent(apiKey)}`;
+
+  let res;
+  try {
+    res = await fetch(url, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        systemInstruction: { parts: [{ text: buildGeminiSystemPrompt() }] },
+        contents: [{ role: "user", parts }],
+        generationConfig: { responseMimeType: "application/json", temperature: 0.2 },
+      }),
+    });
+  } catch {
+    const err = new Error("Không kết nối được tới Gemini. Kiểm tra internet.");
+    err.code = "NETWORK_ERROR";
+    throw err;
+  }
+
+  if (!res.ok) {
+    let detail = "";
+    try { detail = (await res.json()).error?.message || ""; } catch {}
+    const err = new Error(res.status === 400 && /API key/i.test(detail)
+      ? "API key không hợp lệ."
+      : `Gemini trả lỗi (${res.status}). ${detail}`.trim());
+    err.code = "API_ERROR";
+    throw err;
+  }
+
+  const data = await res.json();
+  const raw = data?.candidates?.[0]?.content?.parts?.[0]?.text;
+  if (!raw) {
+    const err = new Error("Gemini không trả về nội dung. Thử lại với mô tả rõ hơn.");
+    err.code = "EMPTY_RESPONSE";
+    throw err;
+  }
+
+  try {
+    return JSON.parse(raw);
+  } catch {
+    const err = new Error("Không đọc được kết quả AI trả về. Thử lại.");
+    err.code = "PARSE_ERROR";
+    throw err;
+  }
+}
+
+function setAiStatus(msg, isError) {
+  const el = document.getElementById("aiStatus");
+  if (!msg) { el.hidden = true; return; }
+  el.hidden = false;
+  el.textContent = msg;
+  el.classList.toggle("error", !!isError);
+}
+
+function resetAiModal() {
+  document.getElementById("aiInput").value = "";
+  setAiStatus("");
+  removeAiImage();
+}
+
+function openAiModal() {
+  resetAiModal();
+  document.getElementById("aiModal").hidden = false;
+}
+
+function closeAiModal() {
+  document.getElementById("aiModal").hidden = true;
+  stopListening();
+}
+
+function fileToCompressedImage(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error("Không đọc được ảnh"));
+    reader.onload = () => {
+      const img = new Image();
+      img.onerror = () => reject(new Error("Không đọc được ảnh"));
+      img.onload = () => {
+        const maxDim = 1280;
+        let { width, height } = img;
+        if (width > maxDim || height > maxDim) {
+          const scale = maxDim / Math.max(width, height);
+          width = Math.round(width * scale);
+          height = Math.round(height * scale);
+        }
+        const canvas = document.createElement("canvas");
+        canvas.width = width;
+        canvas.height = height;
+        canvas.getContext("2d").drawImage(img, 0, 0, width, height);
+        const dataUrl = canvas.toDataURL("image/jpeg", 0.85);
+        resolve({ base64: dataUrl.split(",")[1], mimeType: "image/jpeg", previewUrl: dataUrl });
+      };
+      img.src = reader.result;
+    };
+    reader.readAsDataURL(file);
+  });
+}
+
+function showAiImagePreview(previewUrl) {
+  document.getElementById("aiImagePreview").src = previewUrl;
+  document.getElementById("aiImagePreviewWrap").hidden = false;
+}
+
+function removeAiImage() {
+  aiSelectedImage = null;
+  document.getElementById("aiImagePreviewWrap").hidden = true;
+  document.getElementById("aiImagePreview").src = "";
+  document.getElementById("aiImageInput").value = "";
+}
+
+function initVoiceInput() {
+  const SpeechRecognitionCtor = window.SpeechRecognition || window.webkitSpeechRecognition;
+  const micBtn = document.getElementById("aiMicBtn");
+
+  if (!SpeechRecognitionCtor) {
+    micBtn.disabled = true;
+    micBtn.title = "Trình duyệt này không hỗ trợ nhận diện giọng nói";
+    return;
+  }
+
+  speechRecognizer = new SpeechRecognitionCtor();
+  speechRecognizer.lang = "vi-VN";
+  speechRecognizer.interimResults = false;
+  speechRecognizer.maxAlternatives = 1;
+
+  speechRecognizer.onresult = (e) => {
+    const transcript = e.results[0][0].transcript;
+    const input = document.getElementById("aiInput");
+    input.value = input.value ? `${input.value} ${transcript}` : transcript;
+  };
+  speechRecognizer.onerror = () => {
+    setAiStatus("Không nhận diện được giọng nói. Thử lại.", true);
+  };
+  speechRecognizer.onend = () => {
+    isListening = false;
+    micBtn.classList.remove("active");
+    micBtn.textContent = "🎤 Nói";
+  };
+
+  micBtn.addEventListener("click", () => {
+    if (isListening) {
+      stopListening();
+    } else {
+      isListening = true;
+      micBtn.classList.add("active");
+      micBtn.textContent = "🎙️ Đang nghe...";
+      setAiStatus("");
+      try {
+        speechRecognizer.start();
+      } catch {
+        isListening = false;
+      }
+    }
+  });
+}
+
+function stopListening() {
+  if (isListening && speechRecognizer) {
+    speechRecognizer.stop();
+  }
+}
+
+async function handleAiSubmit() {
+  const text = document.getElementById("aiInput").value.trim();
+
+  if (!text && !aiSelectedImage) {
+    setAiStatus("Hãy nhập mô tả, nói, hoặc chọn ảnh hóa đơn trước.", true);
+    return;
+  }
+
+  if (!getGeminiKey()) {
+    setAiStatus("Chưa có Gemini API key. Bấm ⚙️ để thêm key (miễn phí).", true);
+    openAiSettingsModal();
+    return;
+  }
+
+  const btn = document.getElementById("aiSubmitBtn");
+  btn.disabled = true;
+  setAiStatus("Đang phân tích bằng AI...");
+
+  try {
+    const parsed = await callGemini({ text: text || undefined, image: aiSelectedImage || undefined });
+    closeAiModal();
+    openTxModalPrefill(parsed);
+    showToast("AI đã điền sẵn thông tin, kiểm tra và lưu lại nhé");
+  } catch (err) {
+    setAiStatus(err.message || "Có lỗi xảy ra, thử lại.", true);
+    if (err.code === "NO_KEY") openAiSettingsModal();
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+function openAiSettingsModal() {
+  document.getElementById("geminiKeyInput").value = getGeminiKey();
+  document.getElementById("aiSettingsModal").hidden = false;
+}
+
+function closeAiSettingsModal() {
+  document.getElementById("aiSettingsModal").hidden = true;
+}
+
+function initAI() {
+  document.getElementById("aiFab").addEventListener("click", openAiModal);
+  document.getElementById("closeAiModal").addEventListener("click", closeAiModal);
+  document.getElementById("aiModal").addEventListener("click", (e) => {
+    if (e.target.id === "aiModal") closeAiModal();
+  });
+
+  document.getElementById("aiSubmitBtn").addEventListener("click", handleAiSubmit);
+
+  document.getElementById("aiScanBtn").addEventListener("click", () => {
+    document.getElementById("aiImageInput").click();
+  });
+  document.getElementById("aiImageInput").addEventListener("change", async (e) => {
+    const file = e.target.files[0];
+    if (!file) return;
+    try {
+      const image = await fileToCompressedImage(file);
+      aiSelectedImage = { base64: image.base64, mimeType: image.mimeType };
+      showAiImagePreview(image.previewUrl);
+      setAiStatus("");
+    } catch {
+      setAiStatus("Không đọc được ảnh, thử lại.", true);
+    }
+  });
+  document.getElementById("aiRemoveImage").addEventListener("click", removeAiImage);
+
+  document.getElementById("aiSettingsBtn").addEventListener("click", openAiSettingsModal);
+  document.getElementById("closeAiSettings").addEventListener("click", closeAiSettingsModal);
+  document.getElementById("aiSettingsModal").addEventListener("click", (e) => {
+    if (e.target.id === "aiSettingsModal") closeAiSettingsModal();
+  });
+  document.getElementById("saveGeminiKey").addEventListener("click", () => {
+    const key = document.getElementById("geminiKeyInput").value.trim();
+    if (!key) {
+      showToast("Vui lòng nhập API key");
+      return;
+    }
+    setGeminiKey(key);
+    closeAiSettingsModal();
+    showToast("Đã lưu API key");
+  });
+  document.getElementById("clearGeminiKey").addEventListener("click", () => {
+    clearGeminiKeyStorage();
+    document.getElementById("geminiKeyInput").value = "";
+    showToast("Đã xóa API key");
+  });
+
+  initVoiceInput();
+}
+
 // ===================== Init =====================
 function init() {
   initTheme();
@@ -575,6 +896,7 @@ function init() {
   initTransactionsView();
   initModal();
   initImportExport();
+  initAI();
   renderDashboard();
 }
 

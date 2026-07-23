@@ -169,6 +169,67 @@
   </div>
 </div>
 
+<!-- ===================== FLOATING AI BUTTON ===================== -->
+<button id="aiFab" class="fab-btn" title="Nhập nhanh bằng AI">✨</button>
+
+<!-- ===================== MODAL: AI QUICK ADD ===================== -->
+<div id="aiModal" class="modal-overlay" hidden>
+  <div class="modal ai-modal">
+    <div class="modal-header">
+      <h2>✨ Nhập nhanh bằng AI</h2>
+      <div class="modal-header-actions">
+        <button class="icon-btn" id="aiSettingsBtn" title="Cài đặt API key">⚙️</button>
+        <button class="icon-btn" id="closeAiModal">✕</button>
+      </div>
+    </div>
+
+    <div class="ai-body">
+      <label>Mô tả giao dịch (gõ hoặc nói)
+        <textarea id="aiInput" rows="3" placeholder="Ví dụ: ăn trưa 45k hôm nay&#10;hoặc: lương tháng 7 15 triệu"></textarea>
+      </label>
+
+      <div class="ai-actions-row">
+        <button type="button" class="ghost-btn" id="aiMicBtn">🎤 Nói</button>
+        <button type="button" class="ghost-btn" id="aiScanBtn">📷 Quét hóa đơn</button>
+        <input type="file" id="aiImageInput" accept="image/*" capture="environment" hidden>
+      </div>
+
+      <div id="aiImagePreviewWrap" class="ai-image-preview" hidden>
+        <img id="aiImagePreview" alt="Ảnh hóa đơn">
+        <button type="button" class="row-btn ai-remove-image" id="aiRemoveImage" title="Xóa ảnh">✕</button>
+      </div>
+
+      <div id="aiStatus" class="ai-status" hidden></div>
+
+      <button type="button" class="primary-btn ai-submit" id="aiSubmitBtn">Phân tích bằng AI ✨</button>
+    </div>
+  </div>
+</div>
+
+<!-- ===================== MODAL: AI SETTINGS ===================== -->
+<div id="aiSettingsModal" class="modal-overlay" hidden>
+  <div class="modal">
+    <div class="modal-header">
+      <h2>Cài đặt AI (Gemini)</h2>
+      <button class="icon-btn" id="closeAiSettings">✕</button>
+    </div>
+    <div class="ai-settings-body">
+      <p class="ai-settings-hint">
+        Lấy API key miễn phí tại
+        <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">aistudio.google.com/apikey</a>.
+        Key chỉ được lưu trên trình duyệt của bạn (localStorage), không gửi cho ai ngoài Google.
+      </p>
+      <label>Gemini API Key
+        <input type="password" id="geminiKeyInput" placeholder="AIza...">
+      </label>
+      <div class="modal-actions">
+        <button type="button" class="ghost-btn" id="clearGeminiKey">Xóa key</button>
+        <button type="button" class="primary-btn" id="saveGeminiKey">Lưu key</button>
+      </div>
+    </div>
+  </div>
+</div>
+
 <div id="toast" class="toast" hidden></div>
 
 <script src="lib/chart.umd.js"></script>

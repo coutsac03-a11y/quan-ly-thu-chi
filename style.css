@@ -170,14 +170,17 @@ body {
   gap: 8px;
 }
 
-select, input[type="text"], input[type="date"], input[type="month"] {
+select, input[type="text"], input[type="date"], input[type="month"], input[type="password"], textarea {
   background: var(--surface);
   border: 1px solid var(--border);
   color: var(--text);
   border-radius: 9px;
   padding: 8px 10px;
   font-size: 0.9rem;
+  font-family: inherit;
 }
+
+textarea { resize: vertical; }
 
 select:focus, input:focus { outline: 2px solid var(--primary); outline-offset: 1px; }
 
@@ -439,6 +442,112 @@ select:focus, input:focus { outline: 2px solid var(--primary); outline-offset: 1
   margin-top: 6px;
 }
 
+/* ---------------- AI floating button & modals ---------------- */
+.fab-btn {
+  position: fixed;
+  right: 24px;
+  bottom: 24px;
+  width: 54px;
+  height: 54px;
+  border-radius: 50%;
+  border: none;
+  background: linear-gradient(135deg, var(--primary), #a855f7);
+  color: white;
+  font-size: 1.4rem;
+  cursor: pointer;
+  box-shadow: 0 6px 20px rgba(79, 70, 229, 0.4);
+  z-index: 45;
+}
+.fab-btn:hover { filter: brightness(1.08); transform: translateY(-1px); }
+
+.modal-header-actions {
+  display: flex;
+  gap: 6px;
+}
+
+.ai-modal { max-width: 460px; }
+
+.ai-body {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.ai-body label {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 0.85rem;
+  color: var(--text-dim);
+}
+
+#aiInput { font-size: 0.95rem; }
+
+.ai-actions-row {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.ai-actions-row .ghost-btn { flex: 1; }
+.ai-actions-row .ghost-btn.active {
+  background: var(--expense-bg);
+  color: var(--expense);
+  border-color: var(--expense);
+}
+
+.ai-image-preview {
+  position: relative;
+  width: 100%;
+  max-height: 180px;
+  border-radius: 10px;
+  overflow: hidden;
+  border: 1px solid var(--border);
+}
+.ai-image-preview img {
+  width: 100%;
+  max-height: 180px;
+  object-fit: contain;
+  display: block;
+  background: var(--surface-2);
+}
+.ai-remove-image {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  background: rgba(0,0,0,0.55);
+  color: #fff;
+}
+.ai-remove-image:hover { background: rgba(0,0,0,0.75); }
+
+.ai-status {
+  font-size: 0.85rem;
+  padding: 10px 12px;
+  border-radius: 9px;
+  background: var(--primary-dim);
+  color: var(--primary);
+}
+.ai-status.error { background: var(--expense-bg); color: var(--expense); }
+
+.ai-settings-body {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.ai-settings-hint {
+  font-size: 0.82rem;
+  color: var(--text-dim);
+  line-height: 1.5;
+  margin: 0;
+}
+.ai-settings-hint a { color: var(--primary); }
+.ai-settings-body label {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 0.85rem;
+  color: var(--text-dim);
+}
+
 /* ---------------- Toast ---------------- */
 .toast {
   position: fixed;
@@ -541,4 +650,12 @@ select:focus, input:focus { outline: 2px solid var(--primary); outline-offset: 1
 
   .modal { padding: 18px 16px 20px; }
   #txForm input, #txForm select { padding: 9px 10px; font-size: 0.9rem; }
+
+  .fab-btn {
+    right: 16px;
+    bottom: calc(70px + env(safe-area-inset-bottom, 0px));
+    width: 48px;
+    height: 48px;
+    font-size: 1.2rem;
+  }
 }
