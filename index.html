@@ -78,9 +78,11 @@
           <h3>Giao dịch gần đây</h3>
           <button class="link-btn" data-view-link="transactions">Xem tất cả →</button>
         </div>
-        <table class="tx-table" id="recentTable">
-          <tbody></tbody>
-        </table>
+        <div class="table-scroll">
+          <table class="tx-table" id="recentTable">
+            <tbody></tbody>
+          </table>
+        </div>
         <div id="recentEmpty" class="empty-hint" hidden>Chưa có giao dịch nào. Nhấn "+ Thêm giao dịch" để bắt đầu.</div>
       </div>
     </section>
@@ -106,19 +108,21 @@
         <button id="clearFilters" class="ghost-btn">Xóa lọc</button>
       </div>
 
-      <table class="tx-table full">
-        <thead>
-          <tr>
-            <th>Ngày</th>
-            <th>Loại</th>
-            <th>Danh mục</th>
-            <th>Ghi chú</th>
-            <th class="num">Số tiền</th>
-            <th class="actions">Thao tác</th>
-          </tr>
-        </thead>
-        <tbody id="txTableBody"></tbody>
-      </table>
+      <div class="table-scroll">
+        <table class="tx-table full">
+          <thead>
+            <tr>
+              <th>Ngày</th>
+              <th>Loại</th>
+              <th>Danh mục</th>
+              <th>Ghi chú</th>
+              <th class="num">Số tiền</th>
+              <th class="actions">Thao tác</th>
+            </tr>
+          </thead>
+          <tbody id="txTableBody"></tbody>
+        </table>
+      </div>
       <div id="txEmpty" class="empty-hint" hidden>Không tìm thấy giao dịch nào.</div>
     </section>
 
